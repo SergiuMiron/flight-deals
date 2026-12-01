@@ -45,6 +45,11 @@ Then start with **SerpApi** (free 250/month; a return trip costs 2 calls; 1h cac
   - `prices_for_dates` is **thin**: IAS→BCN March 0 results, IAS→LON March 0, IAS→ROM January 2, IAS→anywhere March 9 (7 destinations).
   - `get_latest_prices` is **broad**: 191 fares to 60 destinations from Dec 2026 to Nov 2027, median age 2 days, max 6. It has no link, flight number or airline (only the selling agency).
   - OTP→anywhere March: 92 fares to 44 destinations.
+- **Decoding `t=` (Phase 2):** a 2-char carrier, then per direction: 10-digit local start and end (written as unix
+  timestamps), 6-digit door-to-door minutes, and the airport chain. `duration_to`/`duration_back` are in-air minutes only,
+  so door-to-door − in-air = total layover time.
+- **`/v2/prices/latest` with `period_type=month`:** dates without times, origin as a city code (`BUH`), and `found_at`
+  without an offset.
 - Recorded fixtures: `tests/fixtures/travelpayouts_prices_for_dates_ias_anywhere_2027-03.json`,
   `tests/fixtures/travelpayouts_get_latest_prices_ias.json`.
 

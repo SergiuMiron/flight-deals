@@ -9,18 +9,25 @@ import respx
 from sqlalchemy.pool import StaticPool
 from sqlmodel import create_engine
 
-from deals.config import HttpConfig
+from deals.config import AppConfig, HttpConfig
 from deals.db import init_db
 from deals.http import CachedHttp
 from deals.models import SearchQuery
 from deals.providers.flights.base import FlightProvider, merge_results, safe_search
 from deals.providers.flights.travelpayouts import (
     BASE_URL,
+    LATEST_URL,
     TravelpayoutsProvider,
     build_deep_link,
+    map_latest,
     map_offer,
     months_in_window,
+    parse_link_legs,
 )
+from deals.rules.pipeline import process
+
+EMPTY = {"success": True, "currency": "eur", "data": []}
+LATEST_FIXTURE = Path(__file__).parent / "fixtures" / "travelpayouts_get_latest_prices_ias.json"
 
 FIXTURE = Path(__file__).parent / "fixtures" / "travelpayouts_prices_for_dates_synthetic.json"
 
@@ -75,11 +82,15 @@ def test_months_in_window_crosses_year():
 
 
 @respx.mock
-async def test_search_filters_nights_and_stops(http, payload):
+async def test_search_then_rules_filter_nights_and_stops(http, payload):
     route = respx.get(BASE_URL).mock(return_value=httpx.Response(200, json=payload))
-    results = await TravelpayoutsProvider(http, "secret-token", None).search(march_query())
+    respx.get(LATEST_URL).mock(return_value=httpx.Response(200, json=EMPTY))
+    raw = await TravelpayoutsProvider(http, "secret-token", None).search(march_query())
+    assert len(raw) == 4  # the provider only maps; deals.rules filters
+    out = process([raw], march_query(), AppConfig())
     # 0: ok (4 nights, direct); 1: ok (1 stop); 2: 14 nights -> out; 3: 2 stops -> out
-    assert sorted(r.price_total_eur for r in results) == [Decimal("178.00"), Decimal("285.00")]
+    assert sorted(r.price_total_eur for r in out.results) == [Decimal("178.00"), Decimal("285.00")]
+    assert out.out_of_query == 2
     sent = route.calls.last.request
     assert sent.headers["X-Access-Token"] == "secret-token"
     assert "secret-token" not in str(sent.url)
@@ -89,6 +100,7 @@ async def test_search_filters_nights_and_stops(http, payload):
 @respx.mock
 async def test_search_uses_cache_on_second_call(http, payload):
     route = respx.get(BASE_URL).mock(return_value=httpx.Response(200, json=payload))
+    respx.get(LATEST_URL).mock(return_value=httpx.Response(200, json=EMPTY))
     provider = TravelpayoutsProvider(http, "t", None)
     await provider.search(march_query())
     await provider.search(march_query())
@@ -98,8 +110,9 @@ async def test_search_uses_cache_on_second_call(http, payload):
 @respx.mock
 async def test_retries_then_succeeds(http, payload):
     respx.get(BASE_URL).mock(side_effect=[httpx.Response(503), httpx.Response(200, json=payload)])
+    respx.get(LATEST_URL).mock(return_value=httpx.Response(200, json=EMPTY))
     results = await TravelpayoutsProvider(http, "t", None).search(march_query())
-    assert len(results) == 2
+    assert len(results) == 4
 
 
 @respx.mock
@@ -139,9 +152,11 @@ async def test_real_recorded_response_maps(http):
     """Recorded 2026-12-01: IAS to anywhere, March 2027, return trips."""
     payload = json.loads(REAL_FIXTURE.read_text(encoding="utf-8"))
     respx.get(BASE_URL).mock(return_value=httpx.Response(200, json=payload))
+    respx.get(LATEST_URL).mock(return_value=httpx.Response(200, json=EMPTY))
     query = march_query(destination=None, min_nights=None, max_nights=None, adults=1, max_stops=2)
-    results = await TravelpayoutsProvider(http, "t", "12345").search(query)
-    # 9 recorded fares; the two IAS-CAN ones have 3 stops and are filtered out
+    raw = await TravelpayoutsProvider(http, "t", "12345").search(query)
+    results = [r for r in raw if r.stops_out <= 2]
+    # 9 recorded fares; the two IAS-CAN ones have 3 stops
     assert len(payload["data"]) == 9
     assert len(results) == 7
     cheapest = min(results, key=lambda r: r.price_total_eur)
@@ -150,3 +165,86 @@ async def test_real_recorded_response_maps(http):
     assert all(r.deep_link.startswith("https://www.aviasales.com/search/") for r in results)
     assert all(r.deep_link.endswith("&marker=12345") for r in results)
     assert all(r.departure_at.tzinfo == UTC for r in results)
+
+
+def test_parse_link_legs_real_chain_with_airport_change():
+    link = (
+        "/search/IAS0603PAR08031?t=FR18043743001804436700001100IASBGYMXPCDG"
+        "18044856001804547100000965BVABGYIAS_6aa1_14764&search_date=01122026"
+    )
+    out, back = parse_link_legs(link, 240, 225)
+    assert out.airports == ["IAS", "BGY", "MXP", "CDG"]
+    assert out.total_min == 1100 and out.flight_min == 240
+    assert out.layover_total_min == 860
+    assert out.crosses_midnight is True  # 23:05 departure, arrives next day
+    assert back.airports == ["BVA", "BGY", "IAS"]
+
+
+@pytest.mark.parametrize(
+    "link",
+    [
+        None,
+        "/search/X",
+        "/search/X?t=garbage",
+        "/search/IAS0503BCN09031?t=W617886198001789052000135BCNIAS_abc",
+    ],
+)
+def test_parse_link_legs_bad_input_gives_none(link):
+    assert parse_link_legs(link) == (None, None)
+
+
+def test_map_offer_drops_chain_that_does_not_fit():
+    raw = json.loads(REAL_FIXTURE.read_text(encoding="utf-8"))["data"][0] | {
+        "origin_airport": "OTP"
+    }
+    assert map_offer(raw, 1, "eur", None).leg_out is None
+
+
+def test_map_latest_builds_search_link():
+    raw = json.loads(LATEST_FIXTURE.read_text(encoding="utf-8"))["data"][0]
+    it = map_latest(raw, adults=2, marker="m")
+    assert it.destination == "MIL" and it.destination_city == "MIL"
+    assert it.price_total_eur == Decimal("70.00")
+    assert it.local_depart_date == date(2027, 1, 21)
+    assert it.deep_link == "https://www.aviasales.com/search/IAS2101MIL25012?marker=m"
+
+
+@respx.mock
+async def test_latest_prices_fill_gaps_without_duplicates(http):
+    dated = json.loads(REAL_FIXTURE.read_text(encoding="utf-8"))
+    latest = json.loads(LATEST_FIXTURE.read_text(encoding="utf-8"))
+    respx.get(BASE_URL).mock(return_value=httpx.Response(200, json=dated))
+    route = respx.get(LATEST_URL).mock(return_value=httpx.Response(200, json=latest))
+    query = march_query(destination=None, depart_from=date(2027, 3, 1), depart_to=date(2027, 3, 31))
+    raw = await TravelpayoutsProvider(http, "t", None).search(query)
+    # the 9 March latest-price fares are the same trips as the 9 dated ones -> dropped
+    assert len(raw) == 9 + 191 - 9
+    assert route.calls.last.request.url.params["beginning_of_period"] == "2027-03-01"
+
+
+def test_map_latest_date_only_and_naive_found_at():
+    """Live /v2/prices/latest with period_type=month sends plain dates (seen 2026-12-01)."""
+    raw = {
+        "origin": "IAS",
+        "destination": "PAR",
+        "depart_date": "2027-03-14",
+        "return_date": "2027-03-16",
+        "found_at": "2026-12-01T16:36:39",
+        "value": 61,
+        "number_of_changes": 0,
+    }
+    it = map_latest(raw | {"origin": "BUH"}, adults=1, marker=None, origin="OTP")
+    assert it.origin == "OTP"
+    assert not it.times_known
+    assert (it.local_depart_date, it.local_return_date) == (date(2027, 3, 14), date(2027, 3, 16))
+    assert it.found_at == datetime(2026, 12, 1, 16, 36, 39, tzinfo=UTC)
+
+
+@respx.mock
+async def test_one_malformed_fare_is_skipped_not_fatal(http, payload, caplog):
+    payload["data"][1].pop("departure_at")
+    respx.get(BASE_URL).mock(return_value=httpx.Response(200, json=payload))
+    respx.get(LATEST_URL).mock(return_value=httpx.Response(200, json=EMPTY))
+    results = await TravelpayoutsProvider(http, "t", None).search(march_query())
+    assert len(results) == 3
+    assert "skipped 1 malformed" in caplog.text

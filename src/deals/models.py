@@ -39,7 +39,8 @@ class SearchQuery(BaseModel):
     trip_type: TripType = TripType.RETURN
     min_nights: int | None = None
     max_nights: int | None = None
-    weekdays: list[int] | None = None  # 0=Mon..6=Sun
+    weekdays: list[int] | None = None  # allowed departure weekdays, 0=Mon..6=Sun
+    return_weekdays: list[int] | None = None  # allowed return weekdays
     adults: int = Field(default=1, ge=1, le=9)
     max_price_eur: Decimal | None = None
     max_stops: int = Field(default=1, ge=0, le=2)
@@ -72,12 +73,35 @@ class Segment(BaseModel):
         return _require_utc(v) if v else v
 
 
+class LegSummary(BaseModel):
+    """One direction when per-segment times are unknown (e.g. decoded from a deep link).
+
+    `airports` is the full chain, origin first. Consecutive airports in the same city mean a
+    ground transfer (airport change), not a flight.
+    """
+
+    airports: list[str]
+    total_min: int | None = None  # door-to-door, flights + layovers
+    flight_min: int | None = None  # time in the air only
+    crosses_midnight: bool | None = None  # arrives on a later local date than it departs
+
+    @property
+    def layover_total_min(self) -> int | None:
+        if self.total_min is None or self.flight_min is None:
+            return None
+        return self.total_min - self.flight_min
+
+
 class Itinerary(BaseModel):
     provider: str
     origin: str
     destination: str
+    destination_city: str | None = None  # IATA city code, e.g. PAR for BVA
     departure_at: datetime
     return_at: datetime | None = None
+    local_depart_date: date | None = None  # date at the departure airport
+    local_return_date: date | None = None
+    times_known: bool = True  # False: provider gave dates only; times are placeholders
     outbound: list[Segment] = []
     inbound: list[Segment] = []
     stops_out: int = 0
@@ -89,6 +113,10 @@ class Itinerary(BaseModel):
     fx_rate_to_eur: Decimal = Decimal("1")
     bag_note: str = "bag policy unknown; check the airline"
     self_transfer: bool = False
+    leg_out: LegSummary | None = None
+    leg_back: LegSummary | None = None
+    ground_cost_eur: Decimal = Decimal("0")  # bus/train to a secondary origin, all pax, both ways
+    notes: list[str] = []
     deep_link: str
     found_at: datetime | None = None
 
@@ -102,6 +130,15 @@ class Itinerary(BaseModel):
     @property
     def price_per_person_eur(self) -> Decimal:
         return (self.price_total_eur / self.adults).quantize(Decimal("0.01"))
+
+    @property
+    def effective_total_eur(self) -> Decimal:
+        """Fare plus ground transport to the airport: what the trip really costs."""
+        return self.price_total_eur + self.ground_cost_eur
+
+    @property
+    def effective_per_person_eur(self) -> Decimal:
+        return (self.effective_total_eur / self.adults).quantize(Decimal("0.01"))
 
     @property
     def dedupe_key(self) -> str:

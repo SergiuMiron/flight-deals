@@ -18,7 +18,19 @@ class OriginsConfig(BaseModel):
     secondary: list[str] = ["OTP"]
     extra: list[str] = []
     otp_min_saving_eur: Decimal = Decimal("40")
-    ground_cost_ias_otp_eur: Decimal = Decimal("25")
+    ground_cost_ias_otp_eur: Decimal = Decimal("25")  # per person, per direction
+    ground_cost_extra_eur: Decimal = Decimal("20")  # SCV/BCM/RMO, per person, per direction
+    # Reachable by road from Iasi: never worth flying to, so never shown as a destination.
+    home_area: list[str] = ["IAS", "OTP", "BBU", "SCV", "BCM", "RMO"]
+
+
+class ConnectionsConfig(BaseModel):
+    min_connection_min: int = 90  # protected connection on one ticket
+    self_transfer_min: int = 180  # separate tickets / airport change
+    max_layover_min: int = 600
+    max_direction_min: int = 1440  # door-to-door per direction
+    allow_overnight: bool = False
+    allow_airport_change: bool = False
 
 
 class HttpConfig(BaseModel):
@@ -33,6 +45,7 @@ class AppConfig(BaseModel):
     db_path: str = "deals.db"
     display_tz: str = "Europe/Bucharest"
     origins: OriginsConfig = OriginsConfig()
+    connections: ConnectionsConfig = ConnectionsConfig()
     http: HttpConfig = HttpConfig()
 
 

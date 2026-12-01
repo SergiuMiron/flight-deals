@@ -8,7 +8,17 @@ primary = ["IAS"]
 secondary = ["OTP"]
 extra = []  # e.g. ["SCV", "BCM", "RMO"]; off by default
 otp_min_saving_eur = "40"
-ground_cost_ias_otp_eur = "25"  # per direction
+ground_cost_ias_otp_eur = "25"  # per person, per direction
+ground_cost_extra_eur = "20"    # SCV/BCM/RMO, per person, per direction
+home_area = ["IAS", "OTP", "BBU", "SCV", "BCM", "RMO"]  # never shown as destinations
+
+[connections]
+min_connection_min = 90     # same ticket / protected
+self_transfer_min = 180     # separate tickets or airport change
+max_layover_min = 600
+max_direction_min = 1440    # door-to-door, per direction
+allow_overnight = false
+allow_airport_change = false    # e.g. BGY -> MXP
 
 [http]
 timeout_s = 20.0
