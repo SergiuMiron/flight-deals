@@ -29,23 +29,36 @@ With a real token in `.env`, run the same command without `--fixture`.
   PROVIDERS.md. If they're met, add SerpApi (then Ignav) as a deal verifier behind `FlightProvider`.
 - Travelpayouts prices are treated as per adult and multiplied by `adults`. The bag note says "cached fare,
   usually without bags".
-- **The fixture is hand-written** from the documented schema, because there's no token yet. Replace it with
-  a recorded response (token removed) once `TRAVELPAYOUTS_TOKEN` exists.
+- Fixtures: `*_synthetic.json` is hand-made for edge cases. Real responses recorded 2026-12-01 are in
+  `*_ias_anywhere_2027-03.json` and `travelpayouts_get_latest_prices_ias.json` (no token or marker in them).
 - CLI output is ASCII-only, because the Windows cp1252 console crashed on `→`.
 - The filters in `travelpayouts._in_window` are temporary. Phase 2 moves them into `rules/`.
 
-### Open (needs the user)
-- Sign up for Travelpayouts and put the token and marker in `.env` (steps in PROVIDERS.md).
-- Then check: the rpm limit, that `currency=eur` works, the `link` field, **whether there are per-leg
-  details** for connections, and how well IAS is covered. Record a real fixture.
+### Live check (2026-12-01) — done
+The token and marker are in `.env`. `deals search --from IAS --depart 2027-03` returns real fares. Findings are in
+PROVIDERS.md under "Verified with a real token". In short: 600/min, EUR is fine, links work, **coverage
+for a specific IAS route and month is thin**, and **no layover times** (the airport chain can be read from the link).
 
 ## Next: Phase 2 (rules)
 - `rules/connections.py`: MCT ≥ 90 min, self-transfer ≥ 3h, max layover 10h, overnight opt-in, airport change.
 - IAS-first ranking with the OTP ground-cost adjustment (€25 each way, ≥ €40 saving).
 - Flexible dates through the calendar/month-matrix endpoints. Move the `_in_window` filters into `rules/`.
-- If Travelpayouts has no per-leg data, connection rules fall back to stops count + max total duration.
+- No layover times from Travelpayouts. Connection rules: airport change from the `link` `t=` airport chain
+  (undocumented; if parsing fails, leave the trip unflagged rather than dropping it), plus stops count and max total
+  duration. Label any trip with stops as "connection: check layovers on the booking site".
+  Seen in real data: IAS→BGY, MXP→CDG (an airport change, which must be rejected by default).
+- Coverage: use `get_latest_prices` (broad, 60 IAS destinations) for explore/"anywhere" and to find dates, then
+  `prices_for_dates` for links/details. Also query OTP (much denser) with the ground-cost adjustment.
 
 ## Later phases (changed by the zero-risk decision)
 - Phase 3: no second flight provider. Instead build flight deep-link builders (Google Flights, Skyscanner, Kayak)
   next to the stay provider and stay links (Booking/Airbnb/Agoda).
 - Phase 4: alerts include those links. Review the live-provider question after ~2 weeks of alerts.
+- Phase 5 (user request 2026-12-01): the web UI must be **modern and easy to use**, not just functional.
+  It stays within the spec (FastAPI + Jinja2 + HTMX, no SPA build step):
+  - clean responsive layout that works on a phone, with light/dark mode
+  - one simple search form with sensible defaults (IAS, flexible dates, nights range)
+  - results as readable cards/table: total and per-person price, stops, connection warnings, "Book" and
+    "Check live price" buttons
+  - watchlist add/remove in one click, and a price-history chart per watch item
+  Design it before coding: show the user a mock-up first and agree on it.

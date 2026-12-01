@@ -31,13 +31,22 @@ Add a live provider, used only to verify candidate deals before alerting, if any
 Then start with **SerpApi** (free 250/month; a return trip costs 2 calls; 1h cache). If that's not enough,
 **Ignav** ($2 per 1,000) is the cheapest paid option. Either one plugs into `FlightProvider`.
 
-### To verify once a real token exists
-- The exact rpm for `/aviasales/v3/prices_for_dates`. Check the `X-Rate-Limit*` response headers.
-- That `currency=eur` is accepted (the default is RUB).
-- Whether the v3 response has a `link` field. If it does, the deep link is `https://www.aviasales.com` + `link`
-  + `&marker=...`. If it doesn't, build an Aviasales search URL.
-- **Whether responses include per-leg details** (layover airports and times) for connecting flights.
-- How well IAS routes are covered.
+### Verified with a real token (2026-12-01)
+- **Rate limits** (from `X-Rate-Limit` headers): `prices_for_dates` 600/min, `get_latest_prices` 300/min.
+- **EUR works** (`currency=eur`).
+- **`link` is present** on `prices_for_dates`. Deep link = `https://www.aviasales.com` + `link` + `&marker=...`.
+- **Per-leg details: partial.** The documented fields give only the number of stops, total duration, and the
+  first airline and flight number. The `link`'s undocumented `t=` value encodes, per direction, the
+  **airport chain** (e.g. `IAS BGY MXP CDG`) plus start time, end time and total minutes. There are **no layover
+  times**. So the airport-change rule can be checked (parsing an undocumented format, which may break), but layover
+  length and self-transfer timing can't.
+- **Self-transfer combos are in the data:** e.g. IAS→BGY, then MXP→CDG (Wizz + Ryanair, sold by Mytrip/eSky/Kiwi.com).
+- **Coverage for IAS:**
+  - `prices_for_dates` is **thin**: IAS→BCN March 0 results, IAS→LON March 0, IAS→ROM January 2, IAS→anywhere March 9 (7 destinations).
+  - `get_latest_prices` is **broad**: 191 fares to 60 destinations from Dec 2026 to Nov 2027, median age 2 days, max 6. It has no link, flight number or airline (only the selling agency).
+  - OTP→anywhere March: 92 fares to 44 destinations.
+- Recorded fixtures: `tests/fixtures/travelpayouts_prices_for_dates_ias_anywhere_2027-03.json`,
+  `tests/fixtures/travelpayouts_get_latest_prices_ias.json`.
 
 ### Other options checked (2026-12-01)
 Official sources are closed to a personal project:

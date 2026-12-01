@@ -22,7 +22,7 @@ from deals.providers.flights.travelpayouts import (
     months_in_window,
 )
 
-FIXTURE = Path(__file__).parent / "fixtures" / "travelpayouts_prices_for_dates.json"
+FIXTURE = Path(__file__).parent / "fixtures" / "travelpayouts_prices_for_dates_synthetic.json"
 
 
 @pytest.fixture
@@ -127,3 +127,26 @@ def test_merge_keeps_cheapest_duplicate(payload):
     merged = merge_results([[a], [b]])
     assert len(merged) == 1
     assert merged[0].provider == "other"
+
+
+REAL_FIXTURE = (
+    Path(__file__).parent / "fixtures" / "travelpayouts_prices_for_dates_ias_anywhere_2027-03.json"
+)
+
+
+@respx.mock
+async def test_real_recorded_response_maps(http):
+    """Recorded 2026-12-01: IAS to anywhere, March 2027, return trips."""
+    payload = json.loads(REAL_FIXTURE.read_text(encoding="utf-8"))
+    respx.get(BASE_URL).mock(return_value=httpx.Response(200, json=payload))
+    query = march_query(destination=None, min_nights=None, max_nights=None, adults=1, max_stops=2)
+    results = await TravelpayoutsProvider(http, "t", "12345").search(query)
+    # 9 recorded fares; the two IAS-CAN ones have 3 stops and are filtered out
+    assert len(payload["data"]) == 9
+    assert len(results) == 7
+    cheapest = min(results, key=lambda r: r.price_total_eur)
+    assert cheapest.price_total_eur == Decimal("61.00")
+    assert cheapest.destination == "BVA"
+    assert all(r.deep_link.startswith("https://www.aviasales.com/search/") for r in results)
+    assert all(r.deep_link.endswith("&marker=12345") for r in results)
+    assert all(r.departure_at.tzinfo == UTC for r in results)
