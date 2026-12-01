@@ -1,0 +1,18 @@
+# Non-secret defaults. Secrets go in .env.
+
+db_path = "deals.db"
+display_tz = "Europe/Bucharest"
+
+[origins]
+primary = ["IAS"]
+secondary = ["OTP"]
+extra = []  # e.g. ["SCV", "BCM", "RMO"]; off by default
+otp_min_saving_eur = "40"
+ground_cost_ias_otp_eur = "25"  # per direction
+
+[http]
+timeout_s = 20.0
+retries = 3
+backoff_base_s = 0.5
+cache_ttl_live_s = 3600      # live search APIs
+cache_ttl_cached_s = 43200   # cached-price APIs (Travelpayouts)

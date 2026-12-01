@@ -1,0 +1,63 @@
+{
+  "success": true,
+  "currency": "eur",
+  "data": [
+    {
+      "origin": "IAS",
+      "destination": "BCN",
+      "origin_airport": "IAS",
+      "destination_airport": "BCN",
+      "price": 89,
+      "airline": "W6",
+      "flight_number": "3305",
+      "departure_at": "2027-03-05T06:10:00+02:00",
+      "return_at": "2027-03-09T21:40:00+01:00",
+      "transfers": 0,
+      "return_transfers": 0,
+      "duration": 395,
+      "link": "/search/IAS0503BCN09031?t=W617886198001789052000135BCNIAS_abc&search_date=01122026&expected_price_uuid=x&expected_price_currency=eur"
+    },
+    {
+      "origin": "IAS",
+      "destination": "BCN",
+      "origin_airport": "IAS",
+      "destination_airport": "BCN",
+      "price": 142.5,
+      "airline": "RO",
+      "flight_number": "712",
+      "departure_at": "2027-03-12T07:00:00+02:00",
+      "return_at": "2027-03-16T15:20:00+01:00",
+      "transfers": 1,
+      "return_transfers": 1,
+      "duration": 610
+    },
+    {
+      "origin": "IAS",
+      "destination": "BCN",
+      "origin_airport": "IAS",
+      "destination_airport": "BCN",
+      "price": 75,
+      "airline": "W6",
+      "flight_number": "3305",
+      "departure_at": "2027-03-19T06:10:00+02:00",
+      "return_at": "2027-04-02T21:40:00+02:00",
+      "transfers": 0,
+      "return_transfers": 0,
+      "duration": 395
+    },
+    {
+      "origin": "IAS",
+      "destination": "BCN",
+      "origin_airport": "IAS",
+      "destination_airport": "BCN",
+      "price": 120,
+      "airline": "LO",
+      "flight_number": "640",
+      "departure_at": "2027-03-22T05:30:00+02:00",
+      "return_at": "2027-03-26T18:00:00+01:00",
+      "transfers": 2,
+      "return_transfers": 1,
+      "duration": 820
+    }
+  ]
+}
