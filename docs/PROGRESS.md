@@ -23,8 +23,10 @@ uv run deals search --from IAS --to BCN --depart 2027-03 --nights 3-6 --adults 2
 With a real token in `.env`, run the same command without `--fixture`.
 
 ### Decisions
-- Flight providers: **Travelpayouts** (free, cached; routine scans) and **SerpApi Google Flights**
-  (250/mo free; only to verify candidate deals, added in Phase 3).
+- **Zero-risk start (agreed with the user 2026-12-01):** Travelpayouts is the only price source. There's no live
+  provider. Alerts carry prefilled Google Flights / Skyscanner / Kayak links for checking by hand. This differs from
+  PROMPT.md, which asks for 2+ flight providers. Review after ~2 weeks of real alerts; the criteria are in
+  PROVIDERS.md. If they're met, add SerpApi (then Ignav) as a deal verifier behind `FlightProvider`.
 - Travelpayouts prices are treated as per adult and multiplied by `adults`. The bag note says "cached fare,
   usually without bags".
 - **The fixture is hand-written** from the documented schema, because there's no token yet. Replace it with
@@ -34,9 +36,16 @@ With a real token in `.env`, run the same command without `--fixture`.
 
 ### Open (needs the user)
 - Sign up for Travelpayouts and put the token and marker in `.env` (steps in PROVIDERS.md).
-- Then check: the rpm limit, that `currency=eur` works, and the `link` field. Record a real fixture.
+- Then check: the rpm limit, that `currency=eur` works, the `link` field, **whether there are per-leg
+  details** for connections, and how well IAS is covered. Record a real fixture.
 
 ## Next: Phase 2 (rules)
 - `rules/connections.py`: MCT ≥ 90 min, self-transfer ≥ 3h, max layover 10h, overnight opt-in, airport change.
 - IAS-first ranking with the OTP ground-cost adjustment (€25 each way, ≥ €40 saving).
 - Flexible dates through the calendar/month-matrix endpoints. Move the `_in_window` filters into `rules/`.
+- If Travelpayouts has no per-leg data, connection rules fall back to stops count + max total duration.
+
+## Later phases (changed by the zero-risk decision)
+- Phase 3: no second flight provider. Instead build flight deep-link builders (Google Flights, Skyscanner, Kayak)
+  next to the stay provider and stay links (Booking/Airbnb/Agoda).
+- Phase 4: alerts include those links. Review the live-provider question after ~2 weeks of alerts.
